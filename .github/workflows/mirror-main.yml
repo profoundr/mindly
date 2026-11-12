@@ -1,0 +1,40 @@
+# Mirrors `main` from the private development repo to the public profoundr/mindly repo.
+# Only `main` is pushed; other branches stay private.
+#
+# Setup (in the private repo):
+#   1. Generate a key pair:   ssh-keygen -t ed25519 -N "" -f mirror_key
+#   2. profoundr/mindly -> Settings -> Deploy keys -> add mirror_key.pub with "Allow write access"
+#   3. Private repo -> Settings -> Secrets and variables -> Actions -> new secret
+#      PUBLIC_MIRROR_DEPLOY_KEY = contents of mirror_key (the private key)
+name: Mirror main to public repo
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: mirror-main
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    # This file is mirrored to the public repo too; only run it from the private repo.
+    if: github.event.repository.private == true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Push main to public repo
+        env:
+          DEPLOY_KEY: ${{ secrets.PUBLIC_MIRROR_DEPLOY_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/mirror_key
+          chmod 600 ~/.ssh/mirror_key
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/mirror_key -o IdentitiesOnly=yes"
+          git remote add public git@github.com:profoundr/mindly.git
+          git push public HEAD:refs/heads/main
